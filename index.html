@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NexTrade | Crypto Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { brand: { 500: '#6366f1', 600: '#4f46e5' } }
+        }
+      }
+    }
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { font-family: 'Inter', sans-serif; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+    @keyframes priceFlashGreen { 0% { color:#34d399; text-shadow:0 0 12px rgba(52,211,153,.6); } 100% { color:#fff; text-shadow:none; } }
+    @keyframes priceFlashRed   { 0% { color:#fb7185; text-shadow:0 0 12px rgba(251,113,133,.6); } 100% { color:#fff; text-shadow:none; } }
+    .tick-up   { animation: priceFlashGreen 1s ease-out forwards; }
+    .tick-down { animation: priceFlashRed   1s ease-out forwards; }
+
+    @keyframes slideIn { from { opacity:0; transform:translateY(-12px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes fadeOut { from { opacity:1; } to { opacity:0; } }
+    .toast      { animation: slideIn .3s ease-out; }
+    .toast.hide { animation: fadeOut .4s ease-in forwards; }
+
+    @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .skeleton {
+      background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
+      background-size: 400px 100%;
+      animation: shimmer 1.4s infinite;
+      border-radius: 6px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin .7s linear infinite; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body class="flex h-screen overflow-hidden bg-slate-900 text-slate-200 antialiased">
+
+  <!-- Toast -->
+  <div id="toast-container" aria-live="polite"
+       class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Mobile overlay -->
+  <div id="mobile-overlay"
+       class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-30 hidden opacity-0 transition-opacity duration-300 md:hidden"
+       aria-hidden="true"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" role="navigation" aria-label="Main navigation"
+         class="fixed md:relative w-64 h-full bg-slate-800/95 md:bg-slate-800/50 border-r border-slate-700/50 flex flex-col backdrop-blur-xl z-40 transform -translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out">
+
+    <div class="h-16 flex items-center justify-between px-6 border-b border-slate-700/50">
+      <span class="text-xl font-bold tracking-wider text-white" style="font-family:'Space Mono',monospace">
+        NEX<span class="text-indigo-500">TRADE</span>
+      </span>
+      <button id="close-sidebar" aria-label="Close navigation menu"
+              class="md:hidden text-slate-400 hover:text-white transition p-1 rounded">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+      <a href="#" aria-current="page" class="flex items-center gap-3 px-3 py-2 bg-indigo-500/10 text-indigo-400 rounded-lg transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
+        </svg>
+        <span class="font-medium text-sm">Dashboard</span>
+      </a>
+      <a href="#" class="flex items-center gap-3 px-3 py-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+        </svg>
+        <span class="font-medium text-sm">Markets</span>
+      </a>
+      <a href="#" class="flex items-center gap-3 px-3 py-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+        </svg>
+        <span class="font-medium text-sm">Wallets</span>
+      </a>
+    </nav>
+
+    <div class="p-4 border-t border-slate-700/50">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center font-bold text-white text-xs">HS</div>
+        <div>
+          <p class="text-sm font-medium text-white">Hayk Shirinyan</p>
+          <p class="text-xs text-slate-500">Pro Account</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="flex-1 flex flex-col min-w-0 bg-slate-900 w-full">
+
+    <header class="h-16 border-b border-slate-800 flex items-center justify-between px-4 sm:px-6 lg:px-8 z-10 bg-slate-900/80 backdrop-blur-sm">
+      <div class="flex items-center gap-4">
+        <button id="open-sidebar" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar"
+                class="md:hidden text-slate-400 hover:text-white transition p-1 rounded">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+        </button>
+        <div class="relative w-48 sm:w-64 hidden sm:block">
+          <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500" aria-hidden="true">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+          </span>
+          <input type="search" placeholder="Search coins…" aria-label="Search coins"
+                 class="w-full bg-slate-800 text-sm text-slate-200 rounded-full pl-10 pr-4 py-2 border border-slate-700 focus:outline-none focus:border-indigo-500 transition"/>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <div id="live-clock" class="text-xs text-slate-500 hidden sm:block" style="font-family:'Space Mono',monospace"></div>
+
+        <!-- Refresh button -->
+        <button id="refresh-btn" aria-label="Refresh prices"
+                class="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white border border-slate-700 hover:border-slate-500 px-3 py-1.5 rounded-full transition">
+          <svg id="refresh-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          <span id="last-updated" class="hidden sm:inline">Loading…</span>
+        </button>
+
+        <button aria-label="Notifications" class="text-slate-400 hover:text-white transition relative p-1 rounded">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+          </svg>
+          <span class="absolute top-0.5 right-0.5 w-2 h-2 bg-rose-500 rounded-full" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+
+      <!-- Stats cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+
+        <div class="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5 shadow-lg relative overflow-hidden">
+          <div class="absolute -right-10 -top-10 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" aria-hidden="true"></div>
+          <p class="text-slate-400 text-sm font-medium mb-1">Total Balance</p>
+          <h2 class="text-3xl font-bold text-white mb-2">$42,593.20</h2>
+          <div class="flex items-center text-sm text-emerald-400 font-medium">
+            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+            </svg>
+            +2.4% <span class="text-slate-500 ml-2">vs last week</span>
+          </div>
+        </div>
+
+        <!-- BTC card -->
+        <div class="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div class="flex justify-between items-start">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full bg-orange-500/10 flex items-center justify-center text-orange-500 font-bold" aria-hidden="true">₿</div>
+              <div><p class="text-white font-medium">Bitcoin</p><p class="text-slate-500 text-xs">BTC/USD</p></div>
+            </div>
+            <span id="btc-change" class="text-xs font-semibold px-2 py-1 rounded-lg skeleton w-16 h-6"></span>
+          </div>
+          <h3 id="btc-price" class="text-2xl font-bold text-white mt-4 skeleton w-32 h-8"
+              aria-live="polite" aria-atomic="true" style="font-family:'Space Mono',monospace"></h3>
+        </div>
+
+        <!-- ETH card -->
+        <div class="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div class="flex justify-between items-start">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full bg-purple-500/10 flex items-center justify-center text-purple-400 font-bold" aria-hidden="true">Ξ</div>
+              <div><p class="text-white font-medium">Ethereum</p><p class="text-slate-500 text-xs">ETH/USD</p></div>
+            </div>
+            <span id="eth-change" class="text-xs font-semibold px-2 py-1 rounded-lg skeleton w-16 h-6"></span>
+          </div>
+          <h3 id="eth-price" class="text-2xl font-bold text-white mt-4 skeleton w-32 h-8"
+              aria-live="polite" aria-atomic="true" style="font-family:'Space Mono',monospace"></h3>
+        </div>
+      </div>
+
+      <!-- Chart + Swap -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+
+        <div class="lg:col-span-2 bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5 shadow-lg">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="text-white font-medium">Portfolio Performance</h3>
+            <div class="flex gap-2 text-xs" id="chart-controls" role="group" aria-label="Chart period selector">
+              <button data-period="1W" aria-pressed="false" class="chart-btn px-3 py-1 bg-slate-700 text-slate-300 rounded hover:text-white transition">1W</button>
+              <button data-period="1M" aria-pressed="true"  class="chart-btn px-3 py-1 bg-indigo-600 text-white rounded shadow">1M</button>
+              <button data-period="1Y" aria-pressed="false" class="chart-btn px-3 py-1 bg-slate-700 text-slate-300 rounded hover:text-white transition">1Y</button>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="portfolioChart" aria-label="Portfolio performance chart" role="img"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col">
+          <h3 class="text-white font-medium mb-4">Quick Swap</h3>
+          <div class="flex-1 flex flex-col justify-center gap-2">
+            <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-700 focus-within:border-indigo-500 transition">
+              <p class="text-xs text-slate-500 mb-1" id="pay-label">You pay</p>
+              <div class="flex justify-between items-center">
+                <input id="swap-pay" type="number" inputmode="decimal" placeholder="0.00"
+                       aria-labelledby="pay-label"
+                       class="bg-transparent text-xl text-white font-bold w-1/2 focus:outline-none"
+                       value="1.5" min="0.000001" max="1000" step="0.01"/>
+                <span class="bg-slate-800 px-3 py-1 rounded-lg text-sm text-white font-medium flex items-center gap-2">
+                  <span class="text-purple-400" aria-hidden="true">Ξ</span> ETH
+                </span>
+              </div>
+            </div>
+            <div class="flex justify-center -my-3 z-10 relative">
+              <button aria-label="Swap direction" class="bg-slate-700 border-4 border-slate-800 p-1.5 rounded-full hover:bg-slate-600 transition text-slate-300">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/>
+                </svg>
+              </button>
+            </div>
+            <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-700">
+              <p class="text-xs text-slate-500 mb-1" id="receive-label">You receive</p>
+              <div class="flex justify-between items-center">
+                <input id="swap-receive" type="text" readonly aria-labelledby="receive-label" aria-live="polite"
+                       class="bg-transparent text-xl text-slate-300 font-bold w-1/2 focus:outline-none"/>
+                <span class="bg-slate-800 px-3 py-1 rounded-lg text-sm text-white font-medium flex items-center gap-2">
+                  <span class="text-green-400" aria-hidden="true">$</span> USDT
+                </span>
+              </div>
+            </div>
+          </div>
+          <button id="confirm-swap"
+                  class="w-full mt-4 bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition shadow-[0_0_15px_rgba(99,102,241,0.3)]">
+            Confirm Swap
+          </button>
+        </div>
+      </div>
+
+      <!-- Transactions -->
+      <div class="bg-slate-800/50 border border-slate-700/50 rounded-2xl shadow-lg overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-700/50 flex justify-between items-center">
+          <h3 class="text-white font-medium">Recent Transactions</h3>
+          <a href="#" class="text-xs text-indigo-400 hover:text-indigo-300 transition">View All</a>
+        </div>
+        <div class="overflow-x-auto" role="region" aria-label="Recent transactions">
+          <table class="w-full text-left text-sm text-slate-400 min-w-[600px]">
+            <thead class="bg-slate-900/50 text-xs uppercase font-medium text-slate-500 border-b border-slate-700/50">
+              <tr>
+                <th scope="col" class="px-6 py-3">Asset</th>
+                <th scope="col" class="px-6 py-3">Type</th>
+                <th scope="col" class="px-6 py-3">Amount</th>
+                <th scope="col" class="px-6 py-3">Status</th>
+                <th scope="col" class="px-6 py-3">Date</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-700/50">
+              <tr class="hover:bg-slate-800/30 transition">
+                <td class="px-6 py-4"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full bg-orange-500/10 flex items-center justify-center text-orange-500 text-xs font-bold" aria-hidden="true">₿</div><span class="text-white font-medium">Bitcoin</span></div></td>
+                <td class="px-6 py-4"><span class="text-emerald-400">Buy</span></td>
+                <td class="px-6 py-4 text-white">+0.15 BTC</td>
+                <td class="px-6 py-4"><span class="bg-emerald-500/10 text-emerald-400 px-2 py-1 rounded text-xs">Completed</span></td>
+                <td class="px-6 py-4">Today, 14:32</td>
+              </tr>
+              <tr class="hover:bg-slate-800/30 transition">
+                <td class="px-6 py-4"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full bg-purple-500/10 flex items-center justify-center text-purple-400 text-xs font-bold" aria-hidden="true">Ξ</div><span class="text-white font-medium">Ethereum</span></div></td>
+                <td class="px-6 py-4"><span class="text-rose-400">Sell</span></td>
+                <td class="px-6 py-4 text-white">-2.50 ETH</td>
+                <td class="px-6 py-4"><span class="bg-emerald-500/10 text-emerald-400 px-2 py-1 rounded text-xs">Completed</span></td>
+                <td class="px-6 py-4">Yesterday, 09:15</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+  'use strict';
+  (function () {
+
+    /* ── TOAST ───────────────────────────────────── */
+    function showToast(message, type) {
+      const bg = { error:'#e11d48', success:'#059669', info:'#4f46e5' };
+      const toast = document.createElement('div');
+      toast.className = 'toast pointer-events-auto px-4 py-3 rounded-xl text-white text-sm font-medium shadow-xl';
+      toast.style.background = bg[type] || bg.info;
+      toast.textContent = message;
+      document.getElementById('toast-container').appendChild(toast);
+      setTimeout(() => {
+        toast.classList.add('hide');
+        toast.addEventListener('animationend', () => toast.remove(), { once: true });
+      }, 3000);
+    }
+
+    /* ── LIVE CLOCK ──────────────────────────────── */
+    const clockEl = document.getElementById('live-clock');
+    function updateClock() {
+      clockEl.textContent = new Date().toLocaleTimeString('en-US', { hour12: false });
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    /* ── MOBILE SIDEBAR ──────────────────────────── */
+    const sidebar  = document.getElementById('sidebar');
+    const overlay  = document.getElementById('mobile-overlay');
+    const openBtn  = document.getElementById('open-sidebar');
+    const closeBtn = document.getElementById('close-sidebar');
+
+    function openSidebar() {
+      sidebar.classList.remove('-translate-x-full');
+      overlay.classList.remove('hidden');
+      requestAnimationFrame(() => overlay.classList.remove('opacity-0'));
+      openBtn.setAttribute('aria-expanded', 'true');
+    }
+    function closeSidebar() {
+      sidebar.classList.add('-translate-x-full');
+      overlay.classList.add('opacity-0');
+      overlay.addEventListener('transitionend', () => overlay.classList.add('hidden'), { once: true });
+      openBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    openBtn.addEventListener('click', openSidebar);
+    closeBtn.addEventListener('click', closeSidebar);
+    overlay.addEventListener('click', closeSidebar);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !sidebar.classList.contains('-translate-x-full')) closeSidebar();
+    });
+
+    /* ── REAL PRICES via CoinGecko API ───────────── */
+    const btcPriceEl  = document.getElementById('btc-price');
+    const ethPriceEl  = document.getElementById('eth-price');
+    const btcChangeEl = document.getElementById('btc-change');
+    const ethChangeEl = document.getElementById('eth-change');
+    const lastUpdated = document.getElementById('last-updated');
+    const refreshIcon = document.getElementById('refresh-icon');
+
+    // Current prices kept in state for the swap calculator
+    let currentEthPrice = 0;
+    let isLoading = false;
+
+    function formatPrice(price) {
+      return '$' + price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function flashElement(el, direction) {
+      el.classList.remove('tick-up', 'tick-down');
+      // Force reflow to restart the CSS animation when same class is re-added
+      void el.offsetWidth;
+      el.classList.add(direction === 'up' ? 'tick-up' : 'tick-down');
+    }
+
+    function renderChangeTag(el, pct) {
+      const up = pct >= 0;
+      el.textContent  = (up ? '+' : '') + pct.toFixed(2) + '%';
+      el.className    = 'text-xs font-semibold px-2 py-1 rounded-lg ' +
+                        (up ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400');
+    }
+
+    async function fetchPrices() {
+      if (isLoading) return;
+      isLoading = true;
+
+      // Spin the refresh icon while loading
+      refreshIcon.classList.add('spin');
+      lastUpdated.textContent = 'Updating…';
+
+      try {
+        const res  = await fetch(
+          'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true',
+          { signal: AbortSignal.timeout(8000) }   // abort after 8 s
+        );
+
+        if (!res.ok) throw new Error('Network response was not ok');
+
+        const data = await res.json();
+
+        const btcPrice = data.bitcoin.usd;
+        const ethPrice = data.ethereum.usd;
+        const btcPct   = data.bitcoin.usd_24h_change;
+        const ethPct   = data.ethereum.usd_24h_change;
+
+        // Remove skeleton loaders on first successful load
+        btcPriceEl.classList.remove('skeleton', 'w-32', 'h-8');
+        ethPriceEl.classList.remove('skeleton', 'w-32', 'h-8');
+
+        // Flash animation direction vs previous price
+        if (currentEthPrice > 0) {
+          flashElement(btcPriceEl, btcPrice >= currentEthPrice ? 'up' : 'down');
+          flashElement(ethPriceEl, ethPrice >= currentEthPrice ? 'up' : 'down');
+        }
+
+        btcPriceEl.textContent = formatPrice(btcPrice);
+        ethPriceEl.textContent = formatPrice(ethPrice);
+
+        renderChangeTag(btcChangeEl, btcPct);
+        renderChangeTag(ethChangeEl, ethPct);
+
+        currentEthPrice = ethPrice;
+        calculateSwap();
+
+        // Show last updated time
+        const now = new Date();
+        lastUpdated.textContent = 'Updated ' + now.toLocaleTimeString('en-US', { hour12: false });
+
+      } catch (err) {
+        // Graceful fallback — show error toast but keep last known prices
+        showToast('Could not fetch live prices. Retrying soon…', 'error');
+        lastUpdated.textContent = 'Update failed';
+        console.warn('CoinGecko fetch error:', err);
+      } finally {
+        refreshIcon.classList.remove('spin');
+        isLoading = false;
+      }
+    }
+
+    // Fetch on load, then every 60 seconds (CoinGecko free tier rate limit)
+    fetchPrices();
+    const priceIntervalId = setInterval(fetchPrices, 60000);
+
+    // Manual refresh button
+    document.getElementById('refresh-btn').addEventListener('click', fetchPrices);
+
+    /* ── SWAP CALCULATOR ─────────────────────────── */
+    const payInput     = document.getElementById('swap-pay');
+    const receiveInput = document.getElementById('swap-receive');
+    const confirmBtn   = document.getElementById('confirm-swap');
+    const SWAP_MAX_ETH = 1000;
+
+    function calculateSwap() {
+      const raw    = parseFloat(payInput.value);
+      const amount = isFinite(raw) && raw > 0 ? raw : 0;
+      receiveInput.value = (amount * currentEthPrice).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    function validateSwapInput() {
+      const raw = parseFloat(payInput.value);
+      if (!payInput.value || isNaN(raw) || raw <= 0) {
+        showToast('Please enter a valid amount.', 'error'); return false;
+      }
+      if (raw > SWAP_MAX_ETH) {
+        showToast('Maximum swap is ' + SWAP_MAX_ETH + ' ETH.', 'error'); return false;
+      }
+      if (currentEthPrice === 0) {
+        showToast('Waiting for live price data…', 'info'); return false;
+      }
+      return true;
+    }
+
+    payInput.addEventListener('input', calculateSwap);
+
+    confirmBtn.addEventListener('click', () => {
+      if (!validateSwapInput()) return;
+      const originalText = confirmBtn.textContent;
+      confirmBtn.textContent = 'Processing…';
+      confirmBtn.disabled = true;
+      confirmBtn.style.background = '#475569';
+      setTimeout(() => {
+        confirmBtn.textContent = 'Swap Successful ✓';
+        confirmBtn.style.background = '#059669';
+        showToast('Swap completed successfully!', 'success');
+        setTimeout(() => {
+          confirmBtn.textContent = originalText;
+          confirmBtn.style.background = '';
+          confirmBtn.disabled = false;
+          payInput.value = '';
+          calculateSwap();
+        }, 2000);
+      }, 1500);
+    });
+
+    /* ── PORTFOLIO CHART ─────────────────────────── */
+    const ctx = document.getElementById('portfolioChart').getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+    gradient.addColorStop(0, 'rgba(99,102,241,0.4)');
+    gradient.addColorStop(1, 'rgba(99,102,241,0.0)');
+
+    const CHART_DATA = {
+      '1W': { labels:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], data:[41200,40800,41500,42100,41900,42300,42593] },
+      '1M': { labels:['1','5','10','15','20','25','30'],          data:[32000,33500,35000,38000,39000,41000,42593] },
+      '1Y': { labels:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+               data:[18000,21000,20500,24000,28000,27500,31000,34000,33500,38000,41000,42593] }
+    };
+
+    const portfolioChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: CHART_DATA['1M'].labels,
+        datasets: [{
+          label: 'Portfolio Value', data: CHART_DATA['1M'].data,
+          borderColor: '#6366f1', backgroundColor: gradient,
+          borderWidth: 2, pointRadius: 0, pointHoverRadius: 6,
+          fill: true, tension: 0.4
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            mode: 'index', intersect: false,
+            backgroundColor: 'rgba(15,23,42,0.9)',
+            titleColor: '#94a3b8', bodyColor: '#f8fafc',
+            borderColor: '#334155', borderWidth: 1,
+            padding: 10, displayColors: false,
+            callbacks: { label: (c) => '$' + c.parsed.y.toLocaleString() }
+          }
+        },
+        scales: { x: { display: false }, y: { display: false } },
+        interaction: { mode: 'nearest', axis: 'x', intersect: false }
+      }
+    });
+
+    function setActivePeriod(period) {
+      document.querySelectorAll('.chart-btn').forEach((btn) => {
+        const active = btn.dataset.period === period;
+        btn.setAttribute('aria-pressed', String(active));
+        btn.classList.toggle('bg-indigo-600',  active);
+        btn.classList.toggle('text-white',     active);
+        btn.classList.toggle('shadow',         active);
+        btn.classList.toggle('bg-slate-700',  !active);
+        btn.classList.toggle('text-slate-300',!active);
+      });
+      const d = CHART_DATA[period];
+      portfolioChart.data.labels           = d.labels;
+      portfolioChart.data.datasets[0].data = d.data;
+      portfolioChart.options.scales.y.min  = Math.min(...d.data) * 0.95;
+      portfolioChart.update();
+    }
+
+    // Event delegation — one listener for all period buttons
+    document.getElementById('chart-controls').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chart-btn');
+      if (btn) setActivePeriod(btn.dataset.period);
+    });
+
+  })();
+  </script>
+</body>
+</html>
